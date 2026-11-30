@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { config } from './config';
 import { comTimeout } from './domain/timeout';
 import { prisma } from './prisma';
+import { exigirProfessor, requireAuth } from './middleware/auth';
 import { tratarErros } from './middleware/erros';
 import { criarLimitePorIp } from './middleware/limites';
 import { simuladosRouter } from './routes/simulados';
@@ -11,6 +12,7 @@ import { tentativasRouter } from './routes/tentativas';
 import { monitoriaRouter } from './routes/monitoria';
 import { cadastroRouter } from './routes/cadastro';
 import { criarContaRouter } from './routes/conta';
+import { gestaoRouter } from './routes/gestao';
 
 interface Opcoes {
   limiteIpPorMin?: number;
@@ -46,12 +48,16 @@ export function criarApp({
     }
   });
 
+  // O lote passa de 100 kB: só esta rota recebe o limite maior, e só depois de autenticar o professor.
+  app.use('/gestao/questoes/lote', requireAuth, exigirProfessor, express.json({ limit: '1mb' }));
   app.use(express.json({ limit: '100kb' }));
+
   app.use('/cadastro', cadastroRouter);
   app.use('/me', criarContaRouter(limiteSensivelPorMin));
   app.use('/simulados', simuladosRouter);
   app.use('/tentativas', tentativasRouter);
   app.use('/monitoria', monitoriaRouter);
+  app.use('/gestao', gestaoRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ erro: 'Rota não encontrada.' });

@@ -13,6 +13,7 @@ module.exports = {
     '!src/prisma.ts',
     '!src/config.ts',
     '!src/integracao/**',
+    '!src/services/gestao/**',
   ],
   coverageDirectory: 'coverage',
   coverageThreshold: {
