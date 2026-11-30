@@ -105,6 +105,7 @@ export type HistoricoItem = z.infer<typeof HistoricoItemSchema>;
 export type AlertaMonitoria = z.infer<typeof AlertaMonitoriaSchema>;
 export type QuestaoRevisao = z.infer<typeof QuestaoRevisaoSchema>;
 export type Revisao = z.infer<typeof RevisaoSchema>;
+
 // ── Identidade institucional ─────────────────────────────────────
 export const DOMINIO_ALUNO = 'aluno.ifpa.edu.br';
 
@@ -120,6 +121,7 @@ export function matriculaDoEmail(email: string, dominio: string = DOMINIO_ALUNO)
   if (dom !== dominio.toLowerCase()) return null;
   return /^\d{5,15}$/.test(local) ? local : null;
 }
+
 export const ConviteRespostaSchema = z.object({ mensagem: z.string() });
 export const VERSAO_AVISO = 'v1';
 
@@ -147,25 +149,155 @@ export const DadosTitularSchema = z.object({
     avisoVersao: z.string().nullable(),
     avisoAceitoEm: z.string().nullable(),
   }),
-  tentativas: z.array(z.object({
-    id: IdSchema,
-    simulado: z.string(),
-    iniciadaEm: z.string(),
-    finalizadaEm: z.string().nullable(),
-    status: z.string(),
-    nota: z.number().nullable(),
-    respostas: z.array(z.object({
-      questaoId: IdSchema,
-      alternativa: z.string(),
-      correta: z.boolean(),
-    })),
-  })),
-  alertas: z.array(z.object({
-    id: IdSchema,
-    nota: z.number(),
-    limiar: z.number(),
-    status: z.enum(['PENDENTE', 'ATENDIDO']),
-    criadoEm: z.string(),
-    atendidoEm: z.string().nullable(),
-  })),
+  tentativas: z.array(
+    z.object({
+      id: IdSchema,
+      simulado: z.string(),
+      iniciadaEm: z.string(),
+      finalizadaEm: z.string().nullable(),
+      status: z.string(),
+      nota: z.number().nullable(),
+      respostas: z.array(
+        z.object({
+          questaoId: IdSchema,
+          alternativa: z.string(),
+          correta: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  alertas: z.array(
+    z.object({
+      id: IdSchema,
+      nota: z.number(),
+      limiar: z.number(),
+      status: z.enum(['PENDENTE', 'ATENDIDO']),
+      criadoEm: z.string(),
+      atendidoEm: z.string().nullable(),
+    }),
+  ),
 });
+
+// ── Gestão: taxonomia, questões e importação em lote ─────────────
+export const LETRAS = ['A', 'B', 'C', 'D', 'E'] as const;
+export const DificuldadeSchema = z.enum(['FACIL', 'MEDIA', 'DIFICIL']);
+export const StatusQuestaoSchema = z.enum(['RASCUNHO', 'ATIVA', 'ARQUIVADA']);
+export const ErroApiSchema = z.object({ erro: z.string(), codigo: z.string().optional() });
+
+export const paginaDe = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({ itens: z.array(item), total: z.number().int(), pagina: z.number().int(), limite: z.number().int() });
+
+export const NomeTaxonomiaSchema = z
+  .string({ required_error: 'Informe o nome.' })
+  .transform((s) => s.trim().replace(/\s+/g, ' '))
+  .pipe(z.string().min(2, 'O nome é muito curto.').max(80, 'O nome é muito longo.'));
+
+const ConteudoQuestao = z.object({
+  dificuldade: DificuldadeSchema,
+  enunciado: z
+    .string()
+    .trim()
+    .min(10, 'Enunciado muito curto (mínimo de 10 caracteres).')
+    .max(4000, 'Enunciado muito longo (máximo de 4000 caracteres).'),
+  alternativas: z
+    .array(z.string().trim().min(1, 'Alternativa vazia.').max(1000, 'Alternativa muito longa (máximo de 1000 caracteres).'))
+    .min(2, 'Informe ao menos 2 alternativas.')
+    .max(5, 'No máximo 5 alternativas.'),
+  correta: LetraSchema,
+  justificativa: z.string().trim().max(2000, 'Justificativa muito longa (máximo de 2000 caracteres).').optional(),
+  fonte: z.string().trim().max(300, 'Fonte muito longa (máximo de 300 caracteres).').optional(),
+});
+
+// Mesmas regras de domain/gestao/questao.ts: o teste "o schema e as regras de domínio concordam" vigia a divergência.
+function refinarQuestao(q: { alternativas: string[]; correta: string }, ctx: z.RefinementCtx) {
+  const indice = (LETRAS as readonly string[]).indexOf(q.correta);
+  if (indice === -1 || indice >= q.alternativas.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['correta'], message: 'A alternativa correta não existe.' });
+  }
+  const normalizadas = q.alternativas.map((t) => t.trim().replace(/\s+/g, ' ').toLowerCase());
+  if (new Set(normalizadas).size !== normalizadas.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['alternativas'], message: 'Há alternativas com o mesmo texto.' });
+  }
+}
+
+export const QuestaoInputSchema = ConteudoQuestao.extend({ topicoId: IdSchema }).superRefine(refinarQuestao);
+
+export const QuestaoAtualizarSchema = ConteudoQuestao.extend({
+  topicoId: IdSchema,
+  versao: z.number().int().min(1),
+  confirmacaoEditorial: z.boolean().optional(),
+}).superRefine(refinarQuestao);
+
+export const LinhaLoteSchema = ConteudoQuestao.extend({
+  disciplina: NomeTaxonomiaSchema,
+  topico: NomeTaxonomiaSchema,
+}).superRefine(refinarQuestao);
+
+// As linhas são validadas uma a uma pelo serviço, para o relatório apontar a linha com problema.
+export const LoteBodySchema = z.object({
+  linhas: z.array(z.unknown()).min(1, 'Nenhuma questão encontrada.').max(100, 'Máximo de 100 questões por lote.'),
+});
+
+export const ErroLinhaSchema = z.object({ linha: z.number().int().min(1), problemas: z.array(z.string()) });
+
+export const RelatorioLoteSchema = z.object({
+  simulacao: z.boolean(),
+  total: z.number().int(),
+  validas: z.number().int(),
+  erros: z.array(ErroLinhaSchema),
+  criadas: z.number().int().optional(),
+});
+
+export const FiltroQuestoesSchema = z.object({
+  pagina: z.coerce.number().int().min(1).default(1),
+  limite: z.coerce.number().int().min(1).max(50).default(20),
+  disciplinaId: IdSchema.optional(),
+  topicoId: IdSchema.optional(),
+  dificuldade: DificuldadeSchema.optional(),
+  status: StatusQuestaoSchema.optional(),
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((v) => v || undefined),
+});
+
+// A lista NUNCA traz o gabarito: só o detalhe traz.
+export const QuestaoResumoGestaoSchema = z.object({
+  id: IdSchema,
+  topicoId: IdSchema,
+  disciplina: z.string(),
+  topico: z.string(),
+  dificuldade: DificuldadeSchema,
+  status: StatusQuestaoSchema,
+  enunciadoResumo: z.string(),
+  fonte: z.string().nullable(),
+  usada: z.boolean(),
+  versao: z.number().int(),
+  atualizadoEm: z.string(),
+});
+
+export const PaginaQuestoesSchema = paginaDe(QuestaoResumoGestaoSchema);
+
+export const QuestaoDetalheGestaoSchema = QuestaoResumoGestaoSchema.omit({ enunciadoResumo: true }).extend({
+  enunciado: z.string(),
+  alternativas: z.array(z.object({ letra: LetraSchema, texto: z.string() })),
+  correta: LetraSchema,
+  justificativa: z.string().nullable(),
+  origemId: IdSchema.nullable(),
+  emSimuladosPublicados: z.number().int(),
+});
+
+export const TopicoComContagemSchema = z.object({ id: IdSchema, nome: z.string(), totalQuestoes: z.number().int() });
+export const DisciplinaComTopicosSchema = z.object({ id: IdSchema, nome: z.string(), topicos: z.array(TopicoComContagemSchema) });
+export const ListaTaxonomiaSchema = z.array(DisciplinaComTopicosSchema);
+export const NomeCriadoSchema = z.object({ id: IdSchema, nome: z.string() });
+export const NovaDisciplinaBodySchema = z.object({ nome: NomeTaxonomiaSchema });
+export const NovoTopicoBodySchema = z.object({ disciplinaId: IdSchema, nome: NomeTaxonomiaSchema });
+export const RenomearBodySchema = z.object({ nome: NomeTaxonomiaSchema });
+
+export type QuestaoInput = z.infer<typeof QuestaoInputSchema>;
+export type QuestaoAtualizar = z.infer<typeof QuestaoAtualizarSchema>;
+export type FiltroQuestoes = z.infer<typeof FiltroQuestoesSchema>;
+export type RelatorioLote = z.infer<typeof RelatorioLoteSchema>;

@@ -4,10 +4,22 @@ import { ZodError } from 'zod';
 import { registrarErro } from '../observabilidade';
 
 export class ErroHttp extends Error {
-  constructor(public readonly status: number, mensagem: string) {
+  constructor(
+    public readonly status: number,
+    mensagem: string,
+    public readonly codigo?: string,
+  ) {
     super(mensagem);
   }
 }
+
+const corpoDe = (e: ErroHttp) => (e.codigo ? { erro: e.message, codigo: e.codigo } : { erro: e.message });
+
+const MENSAGEM_PRISMA: Record<string, string> = {
+  P2002: 'Registro já existe.',
+  P2003: 'Registro em uso e não pode ser removido.',
+  P2025: 'Registro não encontrado.',
+};
 
 // Erros de bibliotecas (ex.: body-parser) trazem o status em err.status.
 function statusDeBiblioteca(err: unknown): number | null {
@@ -22,7 +34,7 @@ export function statusHttpDoErro(err: unknown): number {
   if (err instanceof ZodError || err instanceof SyntaxError) return 400;
   if (err instanceof ErroHttp) return err.status;
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P2002') return 409;
+    if (err.code === 'P2002' || err.code === 'P2003') return 409;
     if (err.code === 'P2025') return 404;
     return 500;
   }
@@ -35,7 +47,7 @@ export function tratarErros(err: unknown, _req: Request, res: Response, _next: N
   if (status >= 500) {
     console.error(err); // detalhes só no log do servidor
     registrarErro(err);
-    res.status(status).json({ erro: err instanceof ErroHttp ? err.message : 'Erro interno no servidor.' });
+    res.status(status).json(err instanceof ErroHttp ? corpoDe(err) : { erro: 'Erro interno no servidor.' });
     return;
   }
   if (err instanceof ZodError) {
@@ -47,11 +59,11 @@ export function tratarErros(err: unknown, _req: Request, res: Response, _next: N
     return;
   }
   if (err instanceof ErroHttp) {
-    res.status(err.status).json({ erro: err.message });
+    res.status(err.status).json(corpoDe(err));
     return;
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    res.status(status).json({ erro: status === 409 ? 'Registro já existe.' : 'Registro não encontrado.' });
+    res.status(status).json({ erro: MENSAGEM_PRISMA[err.code] ?? 'Requisição inválida.' });
     return;
   }
   res.status(status).json({ erro: status === 413 ? 'Corpo da requisição grande demais.' : 'Requisição inválida.' });

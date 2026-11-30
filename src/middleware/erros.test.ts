@@ -9,11 +9,13 @@ const registrar = registrarErro as jest.Mock;
 
 const prismaErro = (code: string) =>
   new Prisma.PrismaClientKnownRequestError('detalhe interno', { code, clientVersion: '5.22.0' });
+
 const zodErro = () => {
   const r = z.object({ a: z.string() }).safeParse({});
   if (r.success) throw new Error('o teste precisa de um erro do Zod');
   return r.error;
 };
+
 const comStatus = (status: unknown) => Object.assign(new Error('x'), { status });
 
 describe('statusHttpDoErro', () => {
@@ -23,6 +25,7 @@ describe('statusHttpDoErro', () => {
     ['ErroHttp 409', new ErroHttp(409, 'x'), 409],
     ['ErroHttp 502', new ErroHttp(502, 'x'), 502],
     ['Prisma P2002', prismaErro('P2002'), 409],
+    ['Prisma P2003', prismaErro('P2003'), 409],
     ['Prisma P2025', prismaErro('P2025'), 404],
     ['Prisma desconhecido', prismaErro('P1001'), 500],
     ['corpo grande demais (body-parser)', comStatus(413), 413],
@@ -79,6 +82,17 @@ describe('tratarErros', () => {
     expect(registrar).not.toHaveBeenCalled();
   });
 
+  it('ErroHttp com código inclui o código na resposta, em 4xx e em 5xx', () => {
+    expect(executar(new ErroHttp(409, 'Já usada.', 'DUPLICAR')).json).toHaveBeenCalledWith({
+      erro: 'Já usada.',
+      codigo: 'DUPLICAR',
+    });
+    expect(executar(new ErroHttp(502, 'Falhou.', 'X')).json).toHaveBeenCalledWith({
+      erro: 'Falhou.',
+      codigo: 'X',
+    });
+  });
+
   it('Zod: 400 com os campos, sem registrar', () => {
     const res = executar(zodErro());
     expect(res.status).toHaveBeenCalledWith(400);
@@ -94,6 +108,7 @@ describe('tratarErros', () => {
 
   it.each([
     ['P2002', 409, 'Registro já existe.'],
+    ['P2003', 409, 'Registro em uso e não pode ser removido.'],
     ['P2025', 404, 'Registro não encontrado.'],
   ])('Prisma %s: %s, sem registrar', (code, status, mensagem) => {
     const res = executar(prismaErro(code));
