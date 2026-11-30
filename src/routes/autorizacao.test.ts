@@ -25,12 +25,28 @@ const db = prisma as unknown as { alertaMonitoria: { findMany: jest.Mock; update
 
 const ALERTA = '88888888-8888-4888-8888-888888888888';
 
-type Metodo = 'get' | 'patch';
+type Metodo = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 // Toda rota exclusiva de professor entra aqui. Ao criar uma nova, acrescente uma linha.
 const ROTAS_DE_PROFESSOR: [string, Metodo, string][] = [
   ['listar alertas', 'get', '/monitoria/alertas'],
   ['atender alerta', 'patch', `/monitoria/alertas/${ALERTA}/atender`],
+  ['listar disciplinas', 'get', '/gestao/disciplinas'],
+  ['criar disciplina', 'post', '/gestao/disciplinas'],
+  ['renomear disciplina', 'patch', `/gestao/disciplinas/${ALERTA}`],
+  ['excluir disciplina', 'delete', `/gestao/disciplinas/${ALERTA}`],
+  ['criar tópico', 'post', '/gestao/topicos'],
+  ['renomear tópico', 'patch', `/gestao/topicos/${ALERTA}`],
+  ['excluir tópico', 'delete', `/gestao/topicos/${ALERTA}`],
+  ['listar questões', 'get', '/gestao/questoes'],
+  ['detalhar questão', 'get', `/gestao/questoes/${ALERTA}`],
+  ['criar questão', 'post', '/gestao/questoes'],
+  ['editar questão', 'put', `/gestao/questoes/${ALERTA}`],
+  ['duplicar questão', 'post', `/gestao/questoes/${ALERTA}/duplicar`],
+  ['arquivar questão', 'post', `/gestao/questoes/${ALERTA}/arquivar`],
+  ['desarquivar questão', 'post', `/gestao/questoes/${ALERTA}/desarquivar`],
+  ['excluir questão', 'delete', `/gestao/questoes/${ALERTA}`],
+  ['importar lote', 'post', '/gestao/questoes/lote'],
 ];
 
 // Só o texto exato 'PROFESSOR' libera. Variações de caixa e papéis desconhecidos são negados.
