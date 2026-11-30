@@ -1,3 +1,4 @@
-export function resumirTexto(_t: string, _max?: number): string {
-  throw new Error('não implementado');
+export function resumirTexto(texto: string, max = 140): string {
+  const limpo = texto.replace(/\s+/g, ' ').trim();
+  return limpo.length <= max ? limpo : `${limpo.slice(0, max - 1).trimEnd()}…`;
 }
