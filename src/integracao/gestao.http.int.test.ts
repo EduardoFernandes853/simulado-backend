@@ -131,9 +131,6 @@ describe('vazamento de gabarito para quem faz a prova', () => {
     }
   });
 
-  it.todo(
-    'GET /me/dados respeita a política de revisão: hoje devolve "correta" por resposta, o que burlaria revisão após encerramento (PR 3)',
-  );
 
   it('aluno recebe 403 nas rotas de gestão', async () => {
     const aluno = await criarAluno();

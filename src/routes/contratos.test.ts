@@ -4,6 +4,7 @@ import type { ZodTypeAny } from 'zod';
 import { Prisma } from '@prisma/client';
 import { criarApp } from '../app';
 import { prisma } from '../prisma';
+import * as provas from '../services/provas';
 import {
   AlunoSchema,
   HistoricoSchema,
@@ -31,6 +32,13 @@ jest.mock('../middleware/auth', () => ({
   exigirProfessor: (_req: any, _res: any, next: any) => next(),
 }));
 
+jest.mock('../services/provas', () => ({
+  listarSimuladosDoAluno: jest.fn(),
+  iniciarTentativa: jest.fn(),
+  revisaoDisponivel: jest.fn(),
+  revisoesDisponiveis: jest.fn(),
+}));
+
 jest.mock('../prisma', () => {
   const tx = {
     tentativa: { updateMany: jest.fn() },
@@ -54,6 +62,8 @@ jest.mock('../prisma', () => {
     },
   };
 });
+
+const p = provas as jest.Mocked<typeof provas>;
 
 const db = prisma as unknown as {
   simulado: { findFirst: jest.Mock; findMany: jest.Mock };
@@ -95,6 +105,8 @@ function exigirContrato<S extends ZodTypeAny>(schema: S, corpo: unknown): z.infe
 
 beforeEach(() => {
   jest.resetAllMocks();
+  p.revisaoDisponivel.mockResolvedValue(true);
+  p.revisoesDisponiveis.mockResolvedValue(new Map());
   db.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(db.__tx));
   db.__tx.tentativa.updateMany.mockResolvedValue({ count: 1 });
   db.__tx.alertaMonitoria.create.mockResolvedValue({ id: A1 });
@@ -104,7 +116,21 @@ beforeEach(() => {
 describe('o próprio verificador de contrato', () => {
   it('reprova nomes divergentes e campos extras', () => {
     expect(() => exigirContrato(ListaSimuladosSchema, [{ id: S, nome: 'x' }])).toThrow(/fora do contrato/);
-    const comExtra = [{ id: S, titulo: 'x', descricao: null, duracaoMin: 30, totalQuestoes: 1, correta: 'A' }];
+    const comExtra = [
+      {
+        id: S,
+        titulo: 'x',
+        descricao: null,
+        duracaoMin: 30,
+        totalQuestoes: 1,
+        situacao: 'DISPONIVEL',
+        abreEm: null,
+        fechaEm: null,
+        maxTentativas: null,
+        tentativasUsadas: 0,
+        correta: 'A',
+      },
+    ];
     expect(() => exigirContrato(ListaSimuladosSchema, comExtra)).toThrow();
   });
 });
@@ -118,73 +144,67 @@ describe('contrato: GET /me', () => {
 });
 
 describe('contrato: GET /simulados', () => {
-  it('lista com e sem descrição', async () => {
-    db.simulado.findMany.mockResolvedValue([
-      { id: S, titulo: 'Diagnóstico', descricao: 'Texto', duracaoMin: 30, _count: { questoes: 5 } },
-      { id: T, titulo: 'Revisão', descricao: null, duracaoMin: 45, _count: { questoes: 10 } },
+  it('a lista do aluno cumpre o contrato estrito', async () => {
+    p.listarSimuladosDoAluno.mockResolvedValue([
+      {
+        id: S,
+        titulo: 'Diagnóstico',
+        descricao: null,
+        duracaoMin: 30,
+        totalQuestoes: 5,
+        situacao: 'DISPONIVEL',
+        abreEm: null,
+        fechaEm: null,
+        maxTentativas: null,
+        tentativasUsadas: 0,
+      },
+      {
+        id: T,
+        titulo: 'Em breve',
+        descricao: 'Texto',
+        duracaoMin: 45,
+        totalQuestoes: 10,
+        situacao: 'EM_BREVE',
+        abreEm: '2026-12-02T10:00:00.000Z',
+        fechaEm: '2026-12-02T12:00:00.000Z',
+        maxTentativas: 2,
+        tentativasUsadas: 1,
+      },
     ]);
-
     const res = await request(criarApp()).get('/simulados');
-
     expect(res.status).toBe(200);
     expect(exigirContrato(ListaSimuladosSchema, res.body)).toHaveLength(2);
-  });
-
-  it('lista vazia também cumpre o contrato', async () => {
-    db.simulado.findMany.mockResolvedValue([]);
-    const res = await request(criarApp()).get('/simulados');
-    expect(exigirContrato(ListaSimuladosSchema, res.body)).toEqual([]);
   });
 });
 
 describe('contrato: POST /simulados/:id/tentativas', () => {
-  const simulado = {
-    id: S,
+  const resposta = {
+    tentativaId: T,
     titulo: 'Diagnóstico',
-    duracaoMin: 30,
+    segundosRestantes: 1800,
     questoes: [
       {
-        ordem: 1,
-        questao: {
-          id: Q1,
-          enunciado: 'Qual protocolo é orientado a conexão?',
-          topico: { nome: 'Transporte', disciplina: { nome: 'Redes' } },
-          alternativas: [{ letra: 'A', texto: 'TCP' }, { letra: 'B', texto: 'UDP' }],
-        },
-      },
-      {
-        ordem: 2,
-        questao: {
-          id: Q2,
-          enunciado: 'Quanto é 2 + 2?',
-          topico: { nome: 'Álgebra', disciplina: { nome: 'Matemática' } },
-          alternativas: [{ letra: 'A', texto: '3' }, { letra: 'B', texto: '4' }],
-        },
+        id: Q1,
+        enunciado: 'Qual protocolo é orientado a conexão?',
+        disciplina: 'Redes',
+        topico: 'Transporte',
+        alternativas: [
+          { letra: 'A' as const, texto: 'TCP' },
+          { letra: 'B' as const, texto: 'UDP' },
+        ],
       },
     ],
   };
 
-  it('tentativa nova (201) cumpre o contrato e não traz gabarito', async () => {
-    db.simulado.findFirst.mockResolvedValue(simulado);
-    db.tentativa.findFirst.mockResolvedValue(null);
-    db.tentativa.create.mockImplementation(async ({ data }) => ({ id: T, ...data }));
-
+  it.each([
+    [false, 201],
+    [true, 200],
+  ])('retomada=%s: contrato estrito, sem gabarito', async (retomada, status) => {
+    p.iniciarTentativa.mockResolvedValue({ retomada, resposta });
     const res = await request(criarApp()).post(`/simulados/${S}/tentativas`);
-
-    expect(res.status).toBe(201);
-    const prova = exigirContrato(IniciarTentativaRespostaSchema, res.body);
-    expect(prova.questoes).toHaveLength(2);
-    expect(JSON.stringify(res.body)).not.toMatch(/gabarito|correta/i);
-  });
-
-  it('tentativa retomada (200) cumpre o mesmo contrato', async () => {
-    db.simulado.findFirst.mockResolvedValue(simulado);
-    db.tentativa.findFirst.mockResolvedValue({ id: T, prazoEm: new Date(Date.now() + 10 * 60_000) });
-
-    const res = await request(criarApp()).post(`/simulados/${S}/tentativas`);
-
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(status);
     exigirContrato(IniciarTentativaRespostaSchema, res.body);
+    expect(JSON.stringify(res.body)).not.toMatch(/gabarito|correta/i);
   });
 });
 
@@ -238,9 +258,24 @@ describe('contrato: GET /tentativas/minhas', () => {
 
   it('notas Decimal chegam como número, não como texto', async () => {
     db.tentativa.findMany.mockResolvedValue([
-      { id: T, nota: new Prisma.Decimal('45.5'), finalizadaEm: data, simulado: { titulo: 'Diagnóstico' }, alerta: { id: A1 } },
-      { id: S, nota: new Prisma.Decimal('80'), finalizadaEm: data, simulado: { titulo: 'Revisão' }, alerta: null },
+      {
+        id: T,
+        simuladoId: S,
+        nota: new Prisma.Decimal('45.5'),
+        finalizadaEm: data,
+        simulado: { titulo: 'Diagnóstico' },
+        alerta: { id: A1 },
+      },
+      {
+        id: S,
+        simuladoId: S,
+        nota: new Prisma.Decimal('80'),
+        finalizadaEm: data,
+        simulado: { titulo: 'Revisão' },
+        alerta: null,
+      },
     ]);
+    p.revisoesDisponiveis.mockResolvedValue(new Map([[T, true], [S, false]]));
 
     const res = await request(criarApp()).get('/tentativas/minhas');
 
@@ -248,6 +283,8 @@ describe('contrato: GET /tentativas/minhas', () => {
     const lista = exigirContrato(HistoricoSchema, res.body);
     expect(lista[0]).toMatchObject({ nota: 45.5, alertaMonitoria: true });
     expect(lista[1]).toMatchObject({ nota: 80, alertaMonitoria: false });
+    expect(lista[0].revisaoDisponivel).toBe(true);
+    expect(lista[1].revisaoDisponivel).toBe(false);
     expect(db.tentativa.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ status: 'FINALIZADA' }) }),
     );

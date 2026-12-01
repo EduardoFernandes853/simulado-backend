@@ -4,6 +4,7 @@ import { criarApp } from '../app';
 import { AlunoSchema, DadosTitularSchema, VERSAO_AVISO } from '../contracts';
 import { prisma } from '../prisma';
 import { depsSupabase } from '../services/conviteSupabase';
+import { revisoesDisponiveis } from '../services/provas';
 
 jest.mock('../middleware/auth', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -21,6 +22,13 @@ jest.mock('../middleware/auth', () => ({
     next();
   },
   exigirProfessor: (_req: any, _res: any, next: any) => next(),
+}));
+
+jest.mock('../services/provas', () => ({
+  revisaoDisponivel: jest.fn(),
+  revisoesDisponiveis: jest.fn(),
+  listarSimuladosDoAluno: jest.fn(),
+  iniciarTentativa: jest.fn(),
 }));
 
 jest.mock('../prisma', () => ({
@@ -41,6 +49,7 @@ const db = prisma as unknown as {
   alertaMonitoria: { findMany: jest.Mock };
 };
 const removerLogin = depsSupabase.removerUsuario as jest.Mock;
+const liberadas = revisoesDisponiveis as jest.Mock;
 
 const A = '55555555-5555-4555-8555-555555555555';
 const AUTH = '66666666-6666-4666-8666-666666666666';
@@ -57,7 +66,10 @@ const registro = {
   avisoVersao: null,
 };
 
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => {
+  jest.resetAllMocks();
+  liberadas.mockResolvedValue(new Map([[T, true]]));
+});
 
 describe('GET /me', () => {
   it('devolve o perfil, incluindo a versão do aviso já aceita', async () => {
@@ -114,6 +126,7 @@ describe('GET /me/dados (direito de acesso)', () => {
     db.tentativa.findMany.mockResolvedValue([
       {
         id: T,
+        simuladoId: 'sim-1',
         simulado: { titulo: 'Diagnóstico' },
         iniciadaEm: new Date('2026-11-02T10:00:00.000Z'),
         finalizadaEm: new Date('2026-11-02T10:20:00.000Z'),
@@ -142,6 +155,13 @@ describe('GET /me/dados (direito de acesso)', () => {
     expect(dados).toEqual(res.body);
     expect(dados.tentativas[0].nota).toBe(50);
     expect(dados.titular.matricula).toBe('20260001');
+  });
+
+  it('o acerto de cada resposta só aparece quando a revisão está liberada', async () => {
+    liberadas.mockResolvedValue(new Map([[T, true]]));
+    expect((await request(criarApp()).get('/me/dados')).body.tentativas[0].respostas[0].correta).toBe(true);
+    liberadas.mockResolvedValue(new Map([[T, false]]));
+    expect((await request(criarApp()).get('/me/dados')).body.tentativas[0].respostas[0].correta).toBeNull();
   });
 
   it('só traz dados do próprio aluno e nunca o authId nem gabarito', async () => {

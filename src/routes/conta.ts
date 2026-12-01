@@ -12,6 +12,7 @@ import { requireAuth } from '../middleware/auth';
 import { ErroHttp } from '../middleware/erros';
 import { criarLimitePorUsuario } from '../middleware/limites';
 import { depsSupabase } from '../services/conviteSupabase';
+import { revisoesDisponiveis } from '../services/provas';
 
 const perfil = (a: Aluno) => ({
   id: a.id,
@@ -73,6 +74,11 @@ export function criarContaRouter(limiteSensivelPorMin: number = config.RATE_LIMI
       }),
     ]);
 
+    const liberadas = await revisoesDisponiveis(
+      aluno.id,
+      tentativas.map((t) => ({ id: t.id, simuladoId: t.simuladoId })),
+    );
+
     res.setHeader('Content-Disposition', 'attachment; filename="meus-dados.json"');
     res.json({
       geradoEm: new Date().toISOString(),
@@ -96,7 +102,7 @@ export function criarContaRouter(limiteSensivelPorMin: number = config.RATE_LIMI
         respostas: t.respostas.map((r) => ({
           questaoId: r.questaoId,
           alternativa: r.alternativa,
-          correta: r.correta,
+          correta: liberadas.get(t.id) ? r.correta : null,
         })),
       })),
       alertas: alertas.map((a) => ({
