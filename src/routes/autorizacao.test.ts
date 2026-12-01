@@ -47,6 +47,15 @@ const ROTAS_DE_PROFESSOR: [string, Metodo, string][] = [
   ['desarquivar questão', 'post', `/gestao/questoes/${ALERTA}/desarquivar`],
   ['excluir questão', 'delete', `/gestao/questoes/${ALERTA}`],
   ['importar lote', 'post', '/gestao/questoes/lote'],
+  ['listar simulados', 'get', '/gestao/simulados'],
+  ['criar simulado', 'post', '/gestao/simulados'],
+  ['detalhar simulado', 'get', `/gestao/simulados/${ALERTA}`],
+  ['editar simulado', 'put', `/gestao/simulados/${ALERTA}`],
+  ['excluir simulado', 'delete', `/gestao/simulados/${ALERTA}`],
+  ['publicar simulado', 'post', `/gestao/simulados/${ALERTA}/publicar`],
+  ['encerrar simulado', 'post', `/gestao/simulados/${ALERTA}/encerrar`],
+  ['arquivar simulado', 'post', `/gestao/simulados/${ALERTA}/arquivar`],
+  ['duplicar simulado', 'post', `/gestao/simulados/${ALERTA}/duplicar`],
 ];
 
 // Só o texto exato 'PROFESSOR' libera. Variações de caixa e papéis desconhecidos são negados.

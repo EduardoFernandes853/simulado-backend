@@ -75,16 +75,21 @@ export async function criarQuestao(topicoId: string, correta = 'A') {
   });
 }
 
-export async function criarSimuladoCompleto(totalQuestoes = 3) {
+export async function criarSimuladoCompleto(
+  totalQuestoes = 3,
+  extra: Partial<Prisma.SimuladoUncheckedCreateInput> = {},
+) {
   const topico = await criarTopico();
   const questoes = [];
   for (let i = 0; i < totalQuestoes; i++) questoes.push(await criarQuestao(topico.id));
+  const status = extra.status ?? 'PUBLICADO';
   const simulado = await prisma.simulado.create({
     data: {
       titulo: 'Simulado de teste',
       duracaoMin: 30,
-      publicado: true,
-      status: 'PUBLICADO',
+      ...extra,
+      status,
+      publicado: status === 'PUBLICADO',
       questoes: {
         create: questoes.map((q, i) => ({ questaoId: q.id, ordem: i + 1 })),
       },
@@ -92,3 +97,20 @@ export async function criarSimuladoCompleto(totalQuestoes = 3) {
   });
   return { simulado, questoes };
 }
+
+export const criarTentativa = (
+  alunoId: string,
+  simuladoId: string,
+  extra: Partial<Prisma.TentativaUncheckedCreateInput> = {},
+) =>
+  prisma.tentativa.create({
+    data: {
+      alunoId,
+      simuladoId,
+      prazoEm: new Date(Date.now() + 3600_000),
+      status: 'FINALIZADA',
+      finalizadaEm: new Date(),
+      nota: 50,
+      ...extra,
+    },
+  });
