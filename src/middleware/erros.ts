@@ -8,12 +8,17 @@ export class ErroHttp extends Error {
     public readonly status: number,
     mensagem: string,
     public readonly codigo?: string,
+    public readonly extra?: Record<string, unknown>,
   ) {
     super(mensagem);
   }
 }
 
-const corpoDe = (e: ErroHttp) => (e.codigo ? { erro: e.message, codigo: e.codigo } : { erro: e.message });
+const corpoDe = (e: ErroHttp) => ({
+  erro: e.message,
+  ...(e.codigo ? { codigo: e.codigo } : {}),
+  ...(e.extra ?? {}),
+});
 
 const MENSAGEM_PRISMA: Record<string, string> = {
   P2002: 'Registro já existe.',

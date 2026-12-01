@@ -42,9 +42,11 @@ export function calcularPrazo(agora: Date, duracaoMin: number, fechaEm: Date | n
   return new Date(fechaEm ? Math.min(fim, fechaEm.getTime()) : fim);
 }
 
-export function revisaoLiberada(s: SimuladoRegras, agora: Date, _temAbertaValida = false): boolean {
+export function revisaoLiberada(s: SimuladoRegras, agora: Date, temAbertaValida = false): boolean {
   if (s.revisao === 'IMEDIATA') return true;
   if (s.revisao === 'NUNCA') return false;
+  // APOS_ENCERRAMENTO: quem ainda tem tentativa aberta neste simulado não pode ver o gabarito das outras
+  if (temAbertaValida) return false;
   if (s.status === 'ENCERRADO' || s.status === 'ARQUIVADO') return true;
   return s.fechaEm !== null && agora.getTime() >= s.fechaEm.getTime();
 }
@@ -98,6 +100,22 @@ export function validarPublicacao(d: DadosPublicacao, agora: Date): string[] {
 
 export type SituacaoAluno = 'DISPONIVEL' | 'EM_BREVE' | 'EM_ANDAMENTO' | 'LIMITE_ATINGIDO';
 
+/** null = o simulado não aparece para o aluno. */
+export function situacaoParaAluno(
+  s: SimuladoRegras,
+  agora: Date,
+  usadas: number,
+  temAbertaValida: boolean,
+): SituacaoAluno | null {
+  if (s.status !== 'PUBLICADO') return null;
+  if (temAbertaValida) return 'EM_ANDAMENTO';
+  const r = podeIniciarTentativa(s, agora, usadas, false);
+  if (r.ok) return 'DISPONIVEL';
+  if (r.codigo === 'AINDA_NAO_ABRIU') return 'EM_BREVE';
+  if (r.codigo === 'LIMITE_ATINGIDO') return 'LIMITE_ATINGIDO';
+  return null;
+}
+
 export interface SimuladoEditavel {
   titulo: string;
   descricao: string | null;
@@ -109,30 +127,60 @@ export interface SimuladoEditavel {
   questaoIds: string[];
 }
 
+export const TODOS_OS_CAMPOS: readonly CampoSimulado[] = [
+  'titulo',
+  'descricao',
+  'duracaoMin',
+  'abreEm',
+  'fechaEm',
+  'maxTentativas',
+  'revisao',
+  'questaoIds',
+];
+
+export const camposTravadosPara = (status: StatusSimulado): CampoSimulado[] =>
+  TODOS_OS_CAMPOS.filter((c) => !EDITAVEIS[status].includes(c));
+
+const mesmaData = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
+/** Quais campos a edição realmente muda, sempre na ordem canônica. */
+export function alteracoesDoSimulado(a: SimuladoEditavel, b: SimuladoEditavel): CampoSimulado[] {
+  const mudou: Record<CampoSimulado, boolean> = {
+    titulo: a.titulo.trim() !== b.titulo.trim(),
+    descricao: (a.descricao ?? '').trim() !== (b.descricao ?? '').trim(),
+    duracaoMin: a.duracaoMin !== b.duracaoMin,
+    abreEm: !mesmaData(a.abreEm, b.abreEm),
+    fechaEm: !mesmaData(a.fechaEm, b.fechaEm),
+    maxTentativas: a.maxTentativas !== b.maxTentativas,
+    revisao: a.revisao !== b.revisao,
+    questaoIds: a.questaoIds.length !== b.questaoIds.length || a.questaoIds.some((id, i) => id !== b.questaoIds[i]),
+  };
+  return TODOS_OS_CAMPOS.filter((c) => mudou[c]);
+}
+
 export type AcaoSimulado = 'publicar' | 'encerrar' | 'arquivar';
 export type ResultadoTransicao = { ok: true; para: StatusSimulado } | { ok: false; motivo: string };
 
-export function situacaoParaAluno(
-  _s: SimuladoRegras,
-  _agora: Date,
-  _usadas: number,
-  _temAbertaValida: boolean,
-): SituacaoAluno | null {
-  throw new Error('não implementado');
+export function podeTransicionar(status: StatusSimulado, acao: AcaoSimulado): ResultadoTransicao {
+  switch (acao) {
+    case 'publicar':
+      return status === 'RASCUNHO'
+        ? { ok: true, para: 'PUBLICADO' }
+        : { ok: false, motivo: 'Só um rascunho pode ser publicado.' };
+    case 'encerrar':
+      return status === 'PUBLICADO'
+        ? { ok: true, para: 'ENCERRADO' }
+        : { ok: false, motivo: 'Só um simulado publicado pode ser encerrado.' };
+    case 'arquivar':
+      if (status === 'RASCUNHO' || status === 'ENCERRADO') return { ok: true, para: 'ARQUIVADO' };
+      return {
+        ok: false,
+        motivo: status === 'PUBLICADO' ? 'Encerre o simulado antes de arquivar.' : 'O simulado já está arquivado.',
+      };
+  }
 }
 
-export function camposTravadosPara(_status: StatusSimulado): CampoSimulado[] {
-  throw new Error('não implementado');
-}
-
-export function alteracoesDoSimulado(_a: SimuladoEditavel, _b: SimuladoEditavel): CampoSimulado[] {
-  throw new Error('não implementado');
-}
-
-export function podeTransicionar(_status: StatusSimulado, _acao: AcaoSimulado): ResultadoTransicao {
-  throw new Error('não implementado');
-}
-
-export function tituloDaCopia(_titulo: string): string {
-  throw new Error('não implementado');
+export function tituloDaCopia(titulo: string): string {
+  const completo = `Cópia de ${titulo.trim()}`;
+  return completo.length <= 120 ? completo : `${completo.slice(0, 119).trimEnd()}…`;
 }

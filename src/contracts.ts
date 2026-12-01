@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const IdSchema = z.string().uuid();
 export const LetraSchema = z.enum(['A', 'B', 'C', 'D', 'E']);
+export const SituacaoAlunoSchema = z.enum(['DISPONIVEL', 'EM_BREVE', 'EM_ANDAMENTO', 'LIMITE_ATINGIDO']);
 
 export const AlunoSchema = z.object({
   id: IdSchema,
@@ -18,6 +19,11 @@ export const SimuladoResumoSchema = z.object({
   descricao: z.string().nullable(),
   duracaoMin: z.number().int(),
   totalQuestoes: z.number().int(),
+  situacao: SituacaoAlunoSchema,
+  abreEm: z.string().nullable(),
+  fechaEm: z.string().nullable(),
+  maxTentativas: z.number().int().nullable(),
+  tentativasUsadas: z.number().int(),
 });
 export const ListaSimuladosSchema = z.array(SimuladoResumoSchema);
 
@@ -56,6 +62,7 @@ export const ResultadoTentativaSchema = z.object({
   porTopico: z.array(DesempenhoTopicoSchema),
   alertaMonitoria: z.boolean(),
   limiar: z.number(),
+  revisaoDisponivel: z.boolean(),
 });
 
 export const HistoricoItemSchema = z.object({
@@ -64,6 +71,7 @@ export const HistoricoItemSchema = z.object({
   nota: z.number().nullable(),
   finalizadaEm: z.string().nullable(),
   alertaMonitoria: z.boolean(),
+  revisaoDisponivel: z.boolean(),
 });
 export const HistoricoSchema = z.array(HistoricoItemSchema);
 
@@ -161,7 +169,7 @@ export const DadosTitularSchema = z.object({
         z.object({
           questaoId: IdSchema,
           alternativa: z.string(),
-          correta: z.boolean(),
+          correta: z.boolean().nullable(),
         }),
       ),
     }),
@@ -182,7 +190,12 @@ export const DadosTitularSchema = z.object({
 export const LETRAS = ['A', 'B', 'C', 'D', 'E'] as const;
 export const DificuldadeSchema = z.enum(['FACIL', 'MEDIA', 'DIFICIL']);
 export const StatusQuestaoSchema = z.enum(['RASCUNHO', 'ATIVA', 'ARQUIVADA']);
-export const ErroApiSchema = z.object({ erro: z.string(), codigo: z.string().optional() });
+export const ErroApiSchema = z.object({
+  erro: z.string(),
+  codigo: z.string().optional(),
+  problemas: z.array(z.string()).optional(),
+  camposTravados: z.array(z.string()).optional(),
+});
 
 export const paginaDe = <T extends z.ZodTypeAny>(item: T) =>
   z.object({ itens: z.array(item), total: z.number().int(), pagina: z.number().int(), limite: z.number().int() });
@@ -301,3 +314,106 @@ export type QuestaoInput = z.infer<typeof QuestaoInputSchema>;
 export type QuestaoAtualizar = z.infer<typeof QuestaoAtualizarSchema>;
 export type FiltroQuestoes = z.infer<typeof FiltroQuestoesSchema>;
 export type RelatorioLote = z.infer<typeof RelatorioLoteSchema>;
+
+// ── Gestão de simulados ──────────────────────────────────────────
+export const StatusSimuladoSchema = z.enum(['RASCUNHO', 'PUBLICADO', 'ENCERRADO', 'ARQUIVADO']);
+export const PoliticaRevisaoSchema = z.enum(['IMEDIATA', 'APOS_ENCERRAMENTO', 'NUNCA']);
+export const CampoSimuladoSchema = z.enum([
+  'titulo',
+  'descricao',
+  'duracaoMin',
+  'abreEm',
+  'fechaEm',
+  'maxTentativas',
+  'revisao',
+  'questaoIds',
+]);
+
+const DataHoraSchema = z.string().datetime({ offset: true, message: 'Data e hora inválidas.' });
+
+const BaseSimulado = z.object({
+  titulo: z.string().trim().min(3, 'Informe um título.').max(120, 'Título muito longo (máximo de 120 caracteres).'),
+  descricao: z.string().trim().max(500, 'Descrição muito longa (máximo de 500 caracteres).').optional(),
+  duracaoMin: z
+    .number({ invalid_type_error: 'Informe a duração em minutos.' })
+    .int('A duração deve ser um número inteiro de minutos.')
+    .min(5, 'A duração deve ficar entre 5 e 300 minutos.')
+    .max(300, 'A duração deve ficar entre 5 e 300 minutos.'),
+  abreEm: DataHoraSchema.optional(),
+  fechaEm: DataHoraSchema.optional(),
+  maxTentativas: z
+    .number()
+    .int()
+    .min(1, 'O limite de tentativas deve ficar entre 1 e 20.')
+    .max(20, 'O limite de tentativas deve ficar entre 1 e 20.')
+    .optional(),
+  revisao: PoliticaRevisaoSchema,
+  questaoIds: z.array(IdSchema).max(100, 'Máximo de 100 questões.'),
+});
+
+function refinarSimulado(s: { abreEm?: string; fechaEm?: string; questaoIds: string[] }, ctx: z.RefinementCtx) {
+  if (s.abreEm && s.fechaEm && Date.parse(s.fechaEm) <= Date.parse(s.abreEm)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['fechaEm'],
+      message: 'O fechamento deve ser depois da abertura.',
+    });
+  }
+  if (new Set(s.questaoIds).size !== s.questaoIds.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['questaoIds'], message: 'Há questões repetidas.' });
+  }
+}
+
+export const SimuladoInputSchema = BaseSimulado.superRefine(refinarSimulado);
+
+// PUT: o conteúdo enviado substitui o atual; o atualizadoEm lido na tela é a trava de edição simultânea.
+export const SimuladoAtualizarSchema = BaseSimulado.extend({ atualizadoEm: DataHoraSchema }).superRefine(refinarSimulado);
+
+export const FiltroSimuladosSchema = z.object({
+  pagina: z.coerce.number().int().min(1).default(1),
+  limite: z.coerce.number().int().min(1).max(50).default(20),
+  status: StatusSimuladoSchema.optional(),
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((v) => v || undefined),
+});
+
+export const SimuladoResumoGestaoSchema = z.object({
+  id: IdSchema,
+  titulo: z.string(),
+  status: StatusSimuladoSchema,
+  duracaoMin: z.number().int(),
+  totalQuestoes: z.number().int(),
+  abreEm: z.string().nullable(),
+  fechaEm: z.string().nullable(),
+  maxTentativas: z.number().int().nullable(),
+  revisao: PoliticaRevisaoSchema,
+  tentativas: z.number().int(),
+  atualizadoEm: z.string(),
+});
+
+export const PaginaSimuladosSchema = paginaDe(SimuladoResumoGestaoSchema);
+
+// As questões aparecem só em resumo: o gabarito não passa por esta tela.
+export const SimuladoDetalheGestaoSchema = SimuladoResumoGestaoSchema.extend({
+  descricao: z.string().nullable(),
+  questoes: z.array(
+    z.object({
+      id: IdSchema,
+      ordem: z.number().int(),
+      disciplina: z.string(),
+      topico: z.string(),
+      dificuldade: DificuldadeSchema,
+      status: StatusQuestaoSchema,
+      enunciadoResumo: z.string(),
+    }),
+  ),
+  camposTravados: z.array(CampoSimuladoSchema),
+});
+
+export type SimuladoInput = z.infer<typeof SimuladoInputSchema>;
+export type SimuladoAtualizar = z.infer<typeof SimuladoAtualizarSchema>;
+export type FiltroSimulados = z.infer<typeof FiltroSimuladosSchema>;
