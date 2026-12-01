@@ -42,7 +42,7 @@ export function calcularPrazo(agora: Date, duracaoMin: number, fechaEm: Date | n
   return new Date(fechaEm ? Math.min(fim, fechaEm.getTime()) : fim);
 }
 
-export function revisaoLiberada(s: SimuladoRegras, agora: Date): boolean {
+export function revisaoLiberada(s: SimuladoRegras, agora: Date, _temAbertaValida = false): boolean {
   if (s.revisao === 'IMEDIATA') return true;
   if (s.revisao === 'NUNCA') return false;
   if (s.status === 'ENCERRADO' || s.status === 'ARQUIVADO') return true;
@@ -94,4 +94,45 @@ export function validarPublicacao(d: DadosPublicacao, agora: Date): string[] {
   }
 
   return problemas;
+}
+
+export type SituacaoAluno = 'DISPONIVEL' | 'EM_BREVE' | 'EM_ANDAMENTO' | 'LIMITE_ATINGIDO';
+
+export interface SimuladoEditavel {
+  titulo: string;
+  descricao: string | null;
+  duracaoMin: number;
+  abreEm: Date | null;
+  fechaEm: Date | null;
+  maxTentativas: number | null;
+  revisao: PoliticaRevisao;
+  questaoIds: string[];
+}
+
+export type AcaoSimulado = 'publicar' | 'encerrar' | 'arquivar';
+export type ResultadoTransicao = { ok: true; para: StatusSimulado } | { ok: false; motivo: string };
+
+export function situacaoParaAluno(
+  _s: SimuladoRegras,
+  _agora: Date,
+  _usadas: number,
+  _temAbertaValida: boolean,
+): SituacaoAluno | null {
+  throw new Error('não implementado');
+}
+
+export function camposTravadosPara(_status: StatusSimulado): CampoSimulado[] {
+  throw new Error('não implementado');
+}
+
+export function alteracoesDoSimulado(_a: SimuladoEditavel, _b: SimuladoEditavel): CampoSimulado[] {
+  throw new Error('não implementado');
+}
+
+export function podeTransicionar(_status: StatusSimulado, _acao: AcaoSimulado): ResultadoTransicao {
+  throw new Error('não implementado');
+}
+
+export function tituloDaCopia(_titulo: string): string {
+  throw new Error('não implementado');
 }

@@ -93,6 +93,16 @@ describe('tratarErros', () => {
     });
   });
 
+  it('dados extras do ErroHttp entram no corpo, ao lado do código', () => {
+    const res = executar(new ErroHttp(422, 'Não publicável.', 'PUBLICACAO_INVALIDA', { problemas: ['sem questões'] }));
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(res.json).toHaveBeenCalledWith({
+      erro: 'Não publicável.',
+      codigo: 'PUBLICACAO_INVALIDA',
+      problemas: ['sem questões'],
+    });
+  });
+
   it('Zod: 400 com os campos, sem registrar', () => {
     const res = executar(zodErro());
     expect(res.status).toHaveBeenCalledWith(400);
