@@ -14,6 +14,7 @@ module.exports = {
     '!src/config.ts',
     '!src/integracao/**',
     '!src/services/gestao/**',
+    '!src/services/provas.ts',
   ],
   coverageDirectory: 'coverage',
   coverageThreshold: {

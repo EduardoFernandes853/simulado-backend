@@ -9,7 +9,7 @@ module.exports = {
   maxWorkers: 1, // um banco só: os arquivos não podem rodar em paralelo
   testTimeout: 30000,
   collectCoverage: true,
-  collectCoverageFrom: ['src/services/gestao/**/*.ts'],
+  collectCoverageFrom: ['src/services/gestao/**/*.ts', 'src/services/provas.ts'],
   coverageThreshold: {
     global: {
       statements: 85,

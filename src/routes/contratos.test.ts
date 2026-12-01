@@ -189,8 +189,8 @@ describe('contrato: POST /simulados/:id/tentativas', () => {
         disciplina: 'Redes',
         topico: 'Transporte',
         alternativas: [
-          { letra: 'A', texto: 'TCP' },
-          { letra: 'B', texto: 'UDP' },
+          { letra: 'A' as const, texto: 'TCP' },
+          { letra: 'B' as const, texto: 'UDP' },
         ],
       },
     ],
